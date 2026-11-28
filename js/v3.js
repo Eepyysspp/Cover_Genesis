@@ -51,7 +51,8 @@
         <p>Las notas que siguen sonando en el cambio <b>se deslizan solas</b> y llegan justo con el acorde nuevo. Así no hace falta seguir el tempo al soltar las notas.</p>
         <p>Con el botón <b>🎚️ Cambio de acorde</b> (en <b>⚙️ Sonido · Tocar · Efectos</b>, debajo del piano) eliges si van a la nota del acorde más cercana, si se mueven todas juntas (conservan la disonancia) o si se quedan quietas, y cuánto dura el deslizamiento.</p></section>
       <section><h3>3 · Efectos</h3>
-        <p>Con <b>🎛️ Efectos automáticos</b> encendido, la distorsión, el brillo, la reverb y el volumen cambian solos en cada parte de la obra. Si mueves un control a mano, el modo automático se apaga hasta que lo vuelvas a encender.</p></section>
+        <p>Con <b>🎛️ Efectos automáticos</b> encendido, la distorsión, el brillo, la reverb y el volumen cambian solos en cada parte de la obra. Si mueves un control a mano, el modo automático se apaga hasta que lo vuelvas a encender.</p>
+        <p>Arriba, <b>🔈 Efectos: Parlantes</b> (viene encendido) deja todas las voces sin distorsión, con el brillo más suave y sin el grave que hace saturar los parlantes de una laptop; el balance entre las partes queda igual. Con un clic vuelve a <b>🎛️ Efectos: Obra</b>, como está escrito.</p></section>
       <section><h3>4 · Notas que caen</h3>
         <p>Sobre el piano caen las notas de <b>tu parte del arreglo</b>. Cuando una nota <b>toca el piano</b>, tócala; su largo es cuánto mantenerla. Las líneas con nombre marcan los cambios de acorde; las finas sin texto, el pulso (130 BPM), más marcadas al empezar cada compás: síguelas para no perder el ritmo, también al improvisar.</p>
         <p>La nota que está sonando se pone amarilla. Puedes apagarlas o cambiar su velocidad en <b>⚙️ Sonido · Tocar · Efectos</b>, debajo del piano. Es una guía, no una obligación: improvisar sigue valiendo.</p></section>
@@ -428,6 +429,7 @@
   async function crearTeclado(perfil, caja) {
     // el "Teclado líder" usa el perfil de la guitarra (id "guitarra"): toca la melodía con preset lead
     const id = perfil.id, k = new Teclado(perfil.preset || "lead"), pista = await pistaDe(id);
+    ajusteLimpio(k, id);
     k.p.vol *= nivelDe(id); k.aplicar();   // nivel de referencia del rol (partitura → niveles)
     const defFL0 = P.sonidos && P.sonidos[id];
     const defFL = defFL0 && !defFL0.archivo && defFL0.nota ? defFL0.nota : defFL0;   // la guitarra guarda su sample en .nota
@@ -756,6 +758,7 @@
   /* ============================== ambiente ============================== */
   async function crearAmbiente(perfil, caja) {
     const a = new Ambiente(perfil.preset), def = P.sonidos && P.sonidos[perfil.id], pista = await pistaDe(perfil.id);
+    ajusteLimpio(a, perfil.id);
     a.p.vol *= nivelDe(perfil.id); a.aplicar();   // nivel de referencia del rol
     if (def) { try { const s = await cargarSonido(def.archivo); a.buffer = s.buffer; a.base = def.base; } catch (e) { console.warn(e.message); } }
     caja.innerHTML = "";
@@ -951,7 +954,7 @@
       const sube = parte.octavas * 12;
       alNota = (n, at) => vozMuestra(inst, s, mu.real, n.m + sube, n.v * ajuste * volNota(def.id, n.m), at, n.d);
     }
-    parte.inst = inst;
+    parte.inst = inst; ajusteLimpio(inst, def.id);
     inst.p.vol *= nivelDe(def.id); inst.aplicar();   // la orquesta de ensayo usa el mismo nivel de referencia
     parte.efx = efectosAuto(perfil, inst, mapa, null, { escala, guardarlo: false });
     parte.base = inst.p.vol;
@@ -1096,7 +1099,7 @@
   function limitador() {
     if (!Motor.ctx || Motor.limitador) return;
     const ctx = Motor.ctx, sub = ctx.createBiquadFilter(), lim = ctx.createDynamicsCompressor(), tope = ctx.createWaveShaper();
-    sub.type = "highpass"; sub.frequency.value = 38; sub.Q.value = 0.6;
+    sub.type = "highpass"; sub.frequency.value = presetFx().sub; sub.Q.value = 0.6; Motor.subFiltro = sub;
     lim.threshold.value = -4; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.0015; lim.release.value = 0.12;
     const n = 8192, curva = new Float32Array(n), K = 0.9;
     for (let i = 0; i < n; i++) {
@@ -1127,6 +1130,30 @@
   $("#btnSonido").onclick = () => { Motor.init(); limitador(); sonidoOn = !sonidoOn; aplicarVolGeneral(); };
   $("#volGeneral").oninput = e => { volGeneral = +e.target.value; aplicarVolGeneral(); };
   aplicarVolGeneral();
+  /* Preset de efectos para los parlantes de laptop (vale para todas las voces, a mano, en automático y en la orquesta
+     de ensayo). "parlantes": sin distorsión, brillo con tope y sin el grave que un parlante de laptop no da (solo lo
+     hace vibrar y saturar). "obra": como está escrito en la tabla de efectos. */
+  const PRESETS_FX = {
+    parlantes: { nombre: "Parlantes", icono: "🔈", dist: 0, brillo: 0.9, brilloMax: 0.42, brilloMaxAmb: 0.6, sub: 110,
+                 // dB por rol para que, sin distorsión, el balance quede igual que con la obra (medido con filtro de laptop)
+                 ajuste: { "teclado-1": 2, "teclado-2": -3, "teclado-3": -2.5, "teclado-4": 0, "guitarra": -2, "ambiente-1": -0.5, "ambiente-3": 0 },
+                 ayuda: "Preset para parlantes de laptop: sin distorsión, brillo más suave y sin el grave que los hace saturar. Clic: volver a los efectos de la obra." },
+    obra: { nombre: "Obra", icono: "🎛️", sub: 38, ayuda: "Efectos como están escritos en la obra (con distorsión). Clic: preset para parlantes de laptop." },
+  };
+  let fxActual = leer("v3:fx", "parlantes"); if (!PRESETS_FX[fxActual]) fxActual = "parlantes";
+  function presetFx() { return PRESETS_FX[fxActual]; }
+  function ajusteLimpio(inst, id) { const d = PRESETS_FX.parlantes.ajuste[id] || 0; inst.ajusteLimpio = Math.pow(10, d / 20); inst.aplicar(); }
+  const btnFx = el(`<button class="chip" id="btnFx"></button>`);
+  $(".vol-general").appendChild(btnFx);
+  function aplicarPresetFx() {
+    const pr = presetFx();
+    Motor.ponerLimpio(fxActual === "parlantes" ? { dist: pr.dist, brillo: pr.brillo, brilloMax: pr.brilloMax, brilloMaxAmb: pr.brilloMaxAmb } : null);
+    if (Motor.subFiltro) Motor.subFiltro.frequency.setTargetAtTime(pr.sub, Motor.t, 0.05);
+    btnFx.textContent = `${pr.icono} Efectos: ${pr.nombre}`; btnFx.title = pr.ayuda; btnFx.classList.toggle("on", fxActual === "parlantes");
+  }
+  btnFx.onclick = () => { fxActual = fxActual === "parlantes" ? "obra" : "parlantes"; guardar("v3:fx", fxActual); aplicarPresetFx(); };
+  aplicarPresetFx();
+
   /* Volumen de la sala (app): el maestro, con un clic, deja el volumen de la app de toda la orquesta (él incluido) en el
      mismo nivel y enciende el sonido de las que lo tenían apagado. Cuenta con que cada laptop tenga el volumen del computador al 100 %: así todas suenan parejo y, con el final
      de la mezcla sin saturar, a ese volumen no se distorsiona. Cada músico puede moverlo después si hace falta. */

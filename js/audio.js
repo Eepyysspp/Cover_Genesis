@@ -18,6 +18,22 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
 
   const Motor = {
     ctx: null,
+    /* Preset de efectos "limpio" (lo pone la versión 3): un tope que se aplica en el propio instrumento, encima de lo
+       que diga la tabla de efectos, el modo automático, los controles o la guía X/Y.
+       { dist: tope de distorsión, brillo: factor, brilloMax: tope del brillo de los teclados, brilloMaxAmb: de los ambientes }
+       null = sin tope (como suena la obra). */
+    limpio: null,
+    _instrumentos: [],
+    registrar(inst) { this._instrumentos.push(new WeakRef(inst)); },
+    ponerLimpio(cfg) {
+      this.limpio = cfg || null;
+      this._instrumentos = this._instrumentos.filter(r => { const i = r.deref(); if (i) { try { i.aplicar(); } catch (e) { /* */ } } return !!i; });
+    },
+    distEf(v) { return this.limpio ? Math.min(v, this.limpio.dist) : v; },
+    // sin distorsión cambia el volumen de algunas voces (el bloque de distorsión bajaba la señal seca): cada instrumento
+    // puede traer su compensación (inst.ajusteLimpio, factor) para que el balance quede igual que con los efectos de la obra
+    volEf(inst) { return this.limpio && inst.ajusteLimpio ? inst.ajusteLimpio : 1; },
+    brilloEf(v, amb) { const L = this.limpio; return L ? Math.min(v * L.brillo, amb ? L.brilloMaxAmb : L.brilloMax) : v; },
     init() {
       if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -471,14 +487,16 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
       this.filtro.connect(this.dist.ent); this.dist.sal.connect(this.post); this.post.connect(this.out.entrada);
       this.activas = new Map(); this.buffer = null; this.base = 60;
       this.mono = null; // para lead
+      Motor.registrar(this);
       this.aplicar();
     }
     aplicar() {
       const t = Motor.t;
-      this.filtro.frequency.setTargetAtTime(150 + Math.pow(this.p.filtro, 2) * 9000, t, 0.05);
-      this.dist.mezcla(this.p.dist, t);
-      this.post.frequency.setTargetAtTime(Math.min(18000, 1200 + Math.pow(this.p.filtro, 2) * 9000 + (1 - this.p.dist) * 9000), t, 0.05);
-      this.out.volumen.gain.setTargetAtTime(this.p.vol, t, 0.05);
+      const fil = Motor.brilloEf(this.p.filtro), dist = Motor.distEf(this.p.dist);   // con el preset limpio, con tope
+      this.filtro.frequency.setTargetAtTime(150 + Math.pow(fil, 2) * 9000, t, 0.05);
+      this.dist.mezcla(dist, t);
+      this.post.frequency.setTargetAtTime(Math.min(18000, 1200 + Math.pow(fil, 2) * 9000 + (1 - dist) * 9000), t, 0.05);
+      this.out.volumen.gain.setTargetAtTime(this.p.vol * Motor.volEf(this), t, 0.05);
       this.out.envio.gain.setTargetAtTime(this.p.reverb, t, 0.05);
     }
     on(m, vel = 0.8) {
@@ -581,16 +599,17 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
       }
       this.fuentes = []; this.oscs = []; this.encendido = false; this.acorde = null; this.buffer = null; this.base = 48;
       this.timer = null;
+      Motor.registrar(this);
       this.aplicar();
     }
     aplicar() {
-      const t = Motor.t, { x, y } = this.p;
+      const t = Motor.t, { y } = this.p, x = Motor.brilloEf(this.p.x, true);   // X: brillo y distorsión (con tope en limpio)
       const f = this.buffer ? 400 + x * x * 19000 : this.preset === "viento" ? 200 + x * x * 5000 : 200 + x * x * 8000;
       this.filtro.frequency.setTargetAtTime(f, t, 0.1);
-      this.dist.mezcla(x * x, t);
+      this.dist.mezcla(Motor.distEf(this.p.x * this.p.x), t);
       if (this.preset === "viento" && !this.buffer) this.filtro.Q.value = 2 + (1 - y) * 6;
       this.nivel.gain.setTargetAtTime(this.encendido ? y : 0, t, 0.3);
-      this.out.volumen.gain.setTargetAtTime(this.p.vol, t, 0.1);
+      this.out.volumen.gain.setTargetAtTime(this.p.vol * Motor.volEf(this), t, 0.1);
       this.out.envio.gain.setTargetAtTime(this.p.reverb * 1.3, t, 0.1);
     }
     encender() {
@@ -682,7 +701,7 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
     // Nota de una pista MIDI: voz suave que pasa por su propio filtro/distorsión (X) y nivel (Y).
     // Suena aunque el ambiente esté apagado, para poder tocar la pista sola.
     nota(m, vel = 0.7, t = Motor.t, dur = 1) {
-      const M = Motor, ctx = M.ctx, { x, y } = this.p;
+      const M = Motor, ctx = M.ctx, { y } = this.p, x = M.brilloEf(this.p.x, true);
       if (!this.midiIn) {
         this.midiIn = ctx.createGain(); this.midiFiltro = ctx.createBiquadFilter(); this.midiFiltro.type = "lowpass";
         this.midiDist = M.bloqueDistorsion(25);
@@ -690,7 +709,7 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
         if (this.eco) this.midiDist.sal.connect(this.eco);
       }
       this.midiFiltro.frequency.setTargetAtTime(500 + x * x * 9000, M.t, 0.1);
-      this.midiDist.mezcla(x * x);
+      this.midiDist.mezcla(M.distEf(this.p.x * this.p.x));
       this.midiIn.gain.setTargetAtTime(0.25 + y * 0.9, M.t, 0.1);
       const f = mtof(m), g = ctx.createGain(); g.connect(this.midiIn);
       const tipo = this.preset === "brillo" ? "sine" : this.preset === "viento" ? "sawtooth" : "triangle";
