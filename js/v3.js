@@ -80,8 +80,8 @@
   /* ============================== roles ============================== */
   const pf = id => PERFILES.find(p => p.id === id);
   const ROLES = [
-    { id: "teclado-1", titulo: "Teclado 1", sub: "Arpegio · notas graves", icono: "🎹" },
-    { id: "teclado-2", titulo: "Teclado 2", sub: "Arpegio agudo · contramelodía", icono: "🎹" },
+    { id: "teclado-1", titulo: "Teclado 1", sub: "Arpegio grave · contramelodía (pregunta)", icono: "🎹" },
+    { id: "teclado-2", titulo: "Teclado 2", sub: "Arpegio agudo · contramelodía (respuesta)", icono: "🎹" },
     { id: "teclado-3", titulo: "Teclado 3", sub: "Bajo/medio · el bajo", icono: "🎹" },
     { id: "teclado-4", titulo: "Teclado 4", sub: "Bajo/medio · voz interior", icono: "🎹" },
     { id: "guitarra", titulo: "Teclado líder", sub: "La melodía · Square Woof", icono: "🎹" },
@@ -864,8 +864,8 @@
   // Para ensayar: esta laptop toca las pistas MIDI del arreglo. Se elige qué partes suenan y con qué sample.
   const PARTES_ORQ = [
     // def: el sample de FL con que se iguala el volumen; son: el sonido (los teclados, siempre Square Woof)
-    { id: "teclado-1", tipo: "teclado", nombre: "Teclado 1", sub: "arpegio, notas graves", icono: "🎹", def: "teclado-1", son: "square-woof" },
-    { id: "teclado-2", tipo: "teclado", nombre: "Teclado 2", sub: "arpegio agudo y contramelodía", icono: "🎹", def: "teclado-2", son: "square-woof" },
+    { id: "teclado-1", tipo: "teclado", nombre: "Teclado 1", sub: "arpegio grave y contramelodía (pregunta)", icono: "🎹", def: "teclado-1", son: "square-woof" },
+    { id: "teclado-2", tipo: "teclado", nombre: "Teclado 2", sub: "arpegio agudo y contramelodía (respuesta)", icono: "🎹", def: "teclado-2", son: "square-woof" },
     { id: "teclado-3", tipo: "teclado", nombre: "Teclado 3", sub: "el bajo", icono: "🎹", def: "teclado-3", son: "square-woof" },
     { id: "teclado-4", tipo: "teclado", nombre: "Teclado 4", sub: "voz interior", icono: "🎹", def: "teclado-4", son: "square-woof" },
     { id: "ambiente-1", tipo: "ambiente", nombre: "Ambiente", sub: "base grave", icono: "🌊", def: "ambiente-1" },
