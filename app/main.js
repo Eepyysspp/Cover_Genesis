@@ -258,7 +258,8 @@ function crearVentana() {
   irAlInicio();
 }
 // Ventana de luces (luces.html): los colores de la obra para el proyector. Si hay una segunda pantalla, se abre ahí a
-// pantalla completa; si no, como ventana normal. La alimenta la página del Ambiente (BroadcastChannel "genesis-luces").
+// pantalla completa; si no, como ventana normal. La alimenta la página de la laptop maestro (BroadcastChannel "genesis-luces"):
+// con lo que hace el Ambiente si el maestro lo toca, o con la guía X/Y del Ambiente si toca otro rol.
 let luces = null;
 function abrirLuces() {
   if (luces && !luces.isDestroyed()) { luces.show(); luces.focus(); return; }

@@ -47,6 +47,36 @@ select option { color: #111; background: #fff; }
 .rol small { color: var(--muted); font-size: 14px; }
 .rol.director { background: linear-gradient(135deg, rgba(124,156,255,.18), rgba(255,107,154,.12)); }
 .mas-roles { margin-top: 26px; }
+/* disposición de la orquesta (¿Qué tocas?) */
+.disposicion { margin-top: 26px; padding: 18px 18px 22px; background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); }
+.disp-cab h2 { margin: 0 0 2px; font-size: 20px; }
+.disp-cab p { margin: 0 0 12px; }
+.disp-escenario { position: relative; width: 100%; max-width: 760px; margin: 0 auto; aspect-ratio: 16 / 11; }
+.disp-publico { position: absolute; left: 0; right: 0; top: 0; height: 11%; display: grid; place-items: center;
+  border-bottom: 3px solid rgba(255,255,255,.55); background: linear-gradient(180deg, rgba(124,156,255,.16), rgba(124,156,255,0)); border-radius: 10px 10px 0 0; }
+.disp-publico span { font-weight: 700; letter-spacing: .14em; text-transform: uppercase; font-size: 13px; color: var(--texto); }
+.disp-borde { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.disp-borde path { fill: rgba(255,255,255,.025); stroke: rgba(255,255,255,.38); stroke-width: 2; stroke-dasharray: 7 7; vector-effect: non-scaling-stroke; }
+.disp-lap { --c: var(--acento); --abre: 1; position: absolute; left: calc((50 + (var(--x) - 50) * var(--abre)) * 1%); top: calc(var(--y) * 1%); transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px;
+  min-width: 168px; padding: 7px 14px 7px 7px; border-radius: 999px; cursor: pointer; text-align: left;
+  background: color-mix(in srgb, var(--c) 16%, var(--panel2)); border: 1.5px solid color-mix(in srgb, var(--c) 70%, transparent);
+  box-shadow: 0 6px 18px rgba(0,0,0,.35); transition: transform .12s, background .15s, box-shadow .15s; }
+.disp-lap:hover, .disp-lap:focus-visible { transform: translate(-50%, -50%) scale(1.06); background: color-mix(in srgb, var(--c) 30%, var(--panel2)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent), 0 8px 22px rgba(0,0,0,.4); outline: none; }
+.disp-n { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 16px;
+  background: var(--c); color: #16121f; font-variant-numeric: tabular-nums; }
+.disp-txt { display: flex; flex-direction: column; line-height: 1.15; }
+.disp-txt b { font-size: 14px; white-space: nowrap; }
+.disp-txt small { font-size: 12.5px; color: var(--muted); }
+.fam-lider { --c: #ffd166; } .fam-teclado { --c: #ff6b9a; } .fam-grave { --c: #b892ff; } .fam-ambiente { --c: #5ec8ff; }
+.roles-titulo { margin: 28px 0 0; font-size: 18px; color: var(--muted); font-weight: 600; }
+.rol.resalta { border-color: var(--acento); background: var(--panel2); transform: translateY(-2px); }
+@media (max-width: 640px) {
+  .disposicion { padding: 14px 10px 16px; }
+  .disp-escenario { aspect-ratio: 3 / 4; }
+  .disp-lap { --abre: 1.22; min-width: 0; gap: 7px; padding: 5px 10px 5px 5px; }
+  .disp-n { width: 28px; height: 28px; font-size: 14px; }
+  .disp-txt b { font-size: 12.5px; } .disp-txt small { font-size: 11.5px; }
+}
 .mas-roles summary { cursor: pointer; color: var(--muted); }
 
 /* escenario */

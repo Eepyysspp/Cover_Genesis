@@ -52,7 +52,7 @@
         <p>Con el botón <b>🎚️ Cambio de acorde</b> (en <b>⚙️ Sonido · Tocar · Efectos</b>, debajo del piano) eliges si van a la nota del acorde más cercana, si se mueven todas juntas (conservan la disonancia) o si se quedan quietas, y cuánto dura el deslizamiento.</p></section>
       <section><h3>3 · Efectos</h3>
         <p>Con <b>🎛️ Efectos automáticos</b> encendido, la distorsión, el brillo, la reverb y el volumen cambian solos en cada parte de la obra. Si mueves un control a mano, el modo automático se apaga hasta que lo vuelvas a encender.</p>
-        <p>Arriba, <b>🔈 Efectos: Parlantes</b> (viene encendido) deja todas las voces sin distorsión, con el brillo más suave y sin el grave que hace saturar los parlantes de una laptop; el balance entre las partes queda igual. Con un clic vuelve a <b>🎛️ Efectos: Obra</b>, como está escrito.</p></section>
+        <p>Los teclados 1 y 2 y el Teclado líder suenan siempre <b>limpios</b> (sin distorsión y con el brillo más suave) para no saturar los parlantes de las laptops.</p></section>
       <section><h3>4 · Notas que caen</h3>
         <p>Sobre el piano caen las notas de <b>tu parte del arreglo</b>. Cuando una nota <b>toca el piano</b>, tócala; su largo es cuánto mantenerla. Las líneas con nombre marcan los cambios de acorde; las finas sin texto, el pulso (130 BPM), más marcadas al empezar cada compás: síguelas para no perder el ritmo, también al improvisar.</p>
         <p>La nota que está sonando se pone amarilla. Puedes apagarlas o cambiar su velocidad en <b>⚙️ Sonido · Tocar · Efectos</b>, debajo del piano. Es una guía, no una obligación: improvisar sigue valiendo.</p></section>
@@ -81,7 +81,7 @@
   const pf = id => PERFILES.find(p => p.id === id);
   const ROLES = [
     { id: "teclado-1", titulo: "Teclado 1", sub: "Arpegio · notas graves", icono: "🎹" },
-    { id: "teclado-2", titulo: "Teclado 2", sub: "Arpegio · notas agudas y pedal", icono: "🎹" },
+    { id: "teclado-2", titulo: "Teclado 2", sub: "Arpegio agudo · contramelodía", icono: "🎹" },
     { id: "teclado-3", titulo: "Teclado 3", sub: "Bajo/medio · el bajo", icono: "🎹" },
     { id: "teclado-4", titulo: "Teclado 4", sub: "Bajo/medio · voz interior", icono: "🎹" },
     { id: "guitarra", titulo: "Teclado líder", sub: "La melodía · Square Woof", icono: "🎹" },
@@ -245,6 +245,7 @@
       <span class="red" data-r="red"></span>
       <button class="chip" data-r="sala" hidden title="Quiénes están conectados a tu sala">👥 Sala</button>
       <button class="chip" data-r="volsala" hidden title="Pone el volumen de la app de toda la orquesta (esta laptop incluida) en el nivel de la sala y enciende el sonido de las que lo tenían apagado. Todas con el volumen del computador al 100 %. El nivel se cambia en 👥 Sala.">🔊 Igualar volumen</button>
+      <button class="chip" data-r="lucesm" hidden title="Abre la ventana de luces para el proyector (L). La manda esta laptop con cualquier rol.">🖥️ Luces</button>
       <button class="chip" data-r="solo" hidden title="Deja de seguir al cronómetro en red y usa uno propio">Practicar solo</button>
     </div>`);
     const r = k => $(`[data-r=${k}]`, caja);
@@ -257,9 +258,10 @@
     r("solo").onclick = () => R.practicarSolo(!R.estado.practica);
     r("sala").onclick = () => ventanaSala();
     r("volsala").onclick = () => igualarVolumen(r("volsala"));
+    r("lucesm").onclick = () => abrirLuces();
     const pintarSala = () => {
       const st = R.estado, n = st.sala.length;
-      r("sala").hidden = r("volsala").hidden = !(st.maestro && st.modo === "red");
+      r("sala").hidden = r("volsala").hidden = r("lucesm").hidden = !(st.maestro && st.modo === "red");
       r("sala").textContent = `👥 ${n} ${n === 1 ? "laptop" : "laptops"}`;
     };
     const relojSala = setInterval(() => { if (!caja.isConnected) return clearInterval(relojSala); pintarSala(); }, 1000);
@@ -863,7 +865,7 @@
   const PARTES_ORQ = [
     // def: el sample de FL con que se iguala el volumen; son: el sonido (los teclados, siempre Square Woof)
     { id: "teclado-1", tipo: "teclado", nombre: "Teclado 1", sub: "arpegio, notas graves", icono: "🎹", def: "teclado-1", son: "square-woof" },
-    { id: "teclado-2", tipo: "teclado", nombre: "Teclado 2", sub: "arpegio agudo y pedal", icono: "🎹", def: "teclado-2", son: "square-woof" },
+    { id: "teclado-2", tipo: "teclado", nombre: "Teclado 2", sub: "arpegio agudo y contramelodía", icono: "🎹", def: "teclado-2", son: "square-woof" },
     { id: "teclado-3", tipo: "teclado", nombre: "Teclado 3", sub: "el bajo", icono: "🎹", def: "teclado-3", son: "square-woof" },
     { id: "teclado-4", tipo: "teclado", nombre: "Teclado 4", sub: "voz interior", icono: "🎹", def: "teclado-4", son: "square-woof" },
     { id: "ambiente-1", tipo: "ambiente", nombre: "Ambiente", sub: "base grave", icono: "🌊", def: "ambiente-1" },
@@ -1099,7 +1101,7 @@
   function limitador() {
     if (!Motor.ctx || Motor.limitador) return;
     const ctx = Motor.ctx, sub = ctx.createBiquadFilter(), lim = ctx.createDynamicsCompressor(), tope = ctx.createWaveShaper();
-    sub.type = "highpass"; sub.frequency.value = presetFx().sub; sub.Q.value = 0.6; Motor.subFiltro = sub;
+    sub.type = "highpass"; sub.frequency.value = subDe(rolId); sub.Q.value = 0.6; Motor.subFiltro = sub;
     lim.threshold.value = -4; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.0015; lim.release.value = 0.12;
     const n = 8192, curva = new Float32Array(n), K = 0.9;
     for (let i = 0; i < n; i++) {
@@ -1130,29 +1132,20 @@
   $("#btnSonido").onclick = () => { Motor.init(); limitador(); sonidoOn = !sonidoOn; aplicarVolGeneral(); };
   $("#volGeneral").oninput = e => { volGeneral = +e.target.value; aplicarVolGeneral(); };
   aplicarVolGeneral();
-  /* Preset de efectos para los parlantes de laptop (vale para todas las voces, a mano, en automático y en la orquesta
-     de ensayo). "parlantes": sin distorsión, brillo con tope y sin el grave que un parlante de laptop no da (solo lo
-     hace vibrar y saturar). "obra": como está escrito en la tabla de efectos. */
-  const PRESETS_FX = {
-    parlantes: { nombre: "Parlantes", icono: "🔈", dist: 0, brillo: 0.9, brilloMax: 0.42, brilloMaxAmb: 0.6, sub: 110,
-                 // dB por rol para que, sin distorsión, el balance quede igual que con la obra (medido con filtro de laptop)
-                 ajuste: { "teclado-1": 2, "teclado-2": -3, "teclado-3": -2.5, "teclado-4": 0, "guitarra": -2, "ambiente-1": -0.5, "ambiente-3": 0 },
-                 ayuda: "Preset para parlantes de laptop: sin distorsión, brillo más suave y sin el grave que los hace saturar. Clic: volver a los efectos de la obra." },
-    obra: { nombre: "Obra", icono: "🎛️", sub: 38, ayuda: "Efectos como están escritos en la obra (con distorsión). Clic: preset para parlantes de laptop." },
-  };
-  let fxActual = leer("v3:fx", "parlantes"); if (!PRESETS_FX[fxActual]) fxActual = "parlantes";
-  function presetFx() { return PRESETS_FX[fxActual]; }
-  function ajusteLimpio(inst, id) { const d = PRESETS_FX.parlantes.ajuste[id] || 0; inst.ajusteLimpio = Math.pow(10, d / 20); inst.aplicar(); }
-  const btnFx = el(`<button class="chip" id="btnFx"></button>`);
-  $(".vol-general").appendChild(btnFx);
-  function aplicarPresetFx() {
-    const pr = presetFx();
-    Motor.ponerLimpio(fxActual === "parlantes" ? { dist: pr.dist, brillo: pr.brillo, brilloMax: pr.brilloMax, brilloMaxAmb: pr.brilloMaxAmb } : null);
-    if (Motor.subFiltro) Motor.subFiltro.frequency.setTargetAtTime(pr.sub, Motor.t, 0.05);
-    btnFx.textContent = `${pr.icono} Efectos: ${pr.nombre}`; btnFx.title = pr.ayuda; btnFx.classList.toggle("on", fxActual === "parlantes");
+  /* Efectos por rol (decisión de la orquesta): los teclados 1 y 2 y el Teclado líder suenan "limpios" para no saturar los
+     parlantes de las laptops: sin distorsión, brillo más suave y sin el grave que un parlante de laptop no da (solo lo
+     hace vibrar y saturar). El resto (bajo, voz interior y ambientes) suena con los efectos de la obra. No se cambia
+     desde la página. Vale igual tocando a mano, en automático y en la orquesta de ensayo (cada parte con el suyo). */
+  const ROLES_LIMPIOS = new Set(["teclado-1", "teclado-2", "guitarra"]);
+  const FX_LIMPIO = { dist: 0, brillo: 0.9, brilloMax: 0.42, brilloMaxAmb: 0.6 };
+  // dB para que, sin distorsión, cada voz quede al mismo nivel que con la obra (medido con filtro de parlante de laptop)
+  const AJUSTE_LIMPIO = { "teclado-1": 2, "teclado-2": -3, "guitarra": -2 };
+  const SUB = { limpio: 110, obra: 38 };   // filtro de graves del final de la mezcla, según el rol de esta laptop
+  function ajusteLimpio(inst, id) {
+    inst.limpio = ROLES_LIMPIOS.has(id) ? FX_LIMPIO : null;
+    inst.ajusteLimpio = Math.pow(10, (AJUSTE_LIMPIO[id] || 0) / 20); inst.aplicar();
   }
-  btnFx.onclick = () => { fxActual = fxActual === "parlantes" ? "obra" : "parlantes"; guardar("v3:fx", fxActual); aplicarPresetFx(); };
-  aplicarPresetFx();
+  function subDe(id) { return ROLES_LIMPIOS.has(id) ? SUB.limpio : SUB.obra; }
 
   /* Volumen de la sala (app): el maestro, con un clic, deja el volumen de la app de toda la orquesta (él incluido) en el
      mismo nivel y enciende el sonido de las que lo tenían apagado. Cuenta con que cada laptop tenga el volumen del computador al 100 %: así todas suenan parejo y, con el final
@@ -1243,13 +1236,37 @@
 
   /* ============================== aplicación ============================== */
   const pantallaInicio = $("#inicio"), escenario = $("#escenario");
+  // Esquema de la disposición (partitura → P.disposicion): el público arriba y cada laptop con número, rol y quién la toca.
+  // Tocar una laptop elige ese rol.
+  const FAMILIA = { guitarra: "lider", "teclado-1": "teclado", "teclado-2": "teclado", "teclado-3": "grave", "teclado-4": "grave", "ambiente-1": "ambiente", "ambiente-3": "ambiente" };
+  function dibujarDisposicion() {
+    const caja = $("#disposicion"), lista = (P.disposicion || []).filter(d => ROLES.some(r => r.id === d.rol));
+    if (!caja || !lista.length) return;
+    caja.hidden = false;
+    caja.innerHTML = `<div class="disp-cab"><h2>Cómo nos ubicamos</h2><p class="muted small">Vista desde arriba, con el público adelante. El número es el de cada laptop: toca la tuya para entrar con ese rol.</p></div>
+      <div class="disp-escenario">
+        <div class="disp-publico"><span>👥 Público</span></div>
+        <svg class="disp-borde" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M 6 14 L 6 52 Q 6 97 50 97 Q 94 97 94 52 L 94 14" /></svg>
+      </div>`;
+    const esc_ = $(".disp-escenario", caja);
+    lista.forEach(d => {
+      const r = ROLES.find(x => x.id === d.rol);
+      const b = el(`<button class="disp-lap fam-${FAMILIA[d.rol] || "teclado"}" style="--x:${d.x};--y:${d.y}" data-rol="${d.rol}" aria-label="Laptop ${d.n}: ${esc(r.titulo)}, ${esc(d.quien)}">
+        <span class="disp-n">${d.n}</span><span class="disp-txt"><b>${esc(r.titulo)}</b><small>${esc(d.quien)}</small></span></button>`);
+      b.onclick = () => entrar(d.rol);
+      // al pasar por encima, se marca también su tarjeta de abajo
+      b.onmouseenter = () => { const c = $(`.roles [data-rol="${d.rol}"]`); if (c) c.classList.add("resalta"); };
+      b.onmouseleave = () => { const c = $(`.roles [data-rol="${d.rol}"]`); if (c) c.classList.remove("resalta"); };
+      esc_.appendChild(b);
+    });
+  }
   function dibujarInicio() {
+    dibujarDisposicion();
     const grilla = $(".roles", pantallaInicio), extras = $(".roles-extra", pantallaInicio) || grilla;
-    // en la app, el Ambiente lo toca el maestro (junto con la ventana de luces): los músicos no lo ven
-    const st = R.estado;
-    ROLES.filter(r => !(st.app === "musico" && r.id === "ambiente-1")).forEach(r => {
-      const deMaestro = st.maestro && r.id === "ambiente-1";
-      const b = el(`<button class="rol ${r.id === "director" ? "director" : ""}${deMaestro ? " maestro" : ""}"><span class="ico">${r.icono}</span><b>${esc(r.titulo)}${deMaestro ? " · maestro" : ""}</b><small>${esc(deMaestro ? "Tu rol: base grave, colores y luces del proyector" : r.sub)}</small></button>`);
+    // cualquier laptop elige cualquier rol (también el maestro: suele tocar el Teclado líder). Las luces del proyector
+    // las manda siempre la laptop maestro (ver lucesDelMaestro)
+    ROLES.forEach(r => {
+      const b = el(`<button class="rol ${r.id === "director" ? "director" : ""}" data-rol="${r.id}"><span class="ico">${r.icono}</span><b>${esc(r.titulo)}</b><small>${esc(r.sub)}</small></button>`);
       b.onclick = () => entrar(r.id);
       (r.extra ? extras : grilla).appendChild(b);
     });
@@ -1258,6 +1275,7 @@
   async function entrar(id) {
     Motor.init(); limitador(); iniciarMidi();
     rolId = id; guardar("v3:rol", id); R.ponerRol(id);
+    if (Motor.subFiltro) Motor.subFiltro.frequency.setTargetAtTime(subDe(id), Motor.t, 0.05);
     history.replaceState(null, "", conRol(id));
     const rol = ROLES.find(r => r.id === id) || ROLES[0];
     const perfil = id === "director" ? DIRECTOR : pf(id);
@@ -1298,8 +1316,22 @@
   $("#btnCambiar").onclick = salir;
   document.addEventListener("keydown", e => { if (!escribiendo(e) && actual && actual.teclas) actual.teclas(e); });
 
+  /* Luces del proyector: las manda la laptop maestro. Si toca el Ambiente, las manda esa pantalla con lo que hace en
+     vivo; con cualquier otro rol (o eligiendo rol), las manda acá siguiendo sola la guía X/Y del Ambiente, igual que
+     "Seguir la guía". Así el maestro puede tocar el Teclado líder y el proyector sigue igual. */
+  const PERFIL_AMB = pf("ambiente-1");
+  let ultimaLuzGuia = 0;
+  function lucesDelMaestro() {
+    if (!canalLuces || !R.estado.maestro || rolId === "ambiente-1" || !PERFIL_AMB) return;
+    const n = performance.now(); if (n - ultimaLuzGuia < 33) return; ultimaLuzGuia = n;
+    const t = R.ahora(), tc = tObra(t), ac = acordeEn(tc), g = guiaXYEn(tc, PERFIL_AMB) || { x: 0, y: 0 };
+    canalLuces.postMessage({ tipo: "luz", color: ac.color || "#7c9cff", acorde: bonito(ac.nombre), seccion: seccionEn(tc).nombre, x: g.x, y: g.y,
+      on: g.y >= 0.03, corriendo: R.estado.corriendo && t < DURACION && R.cuenta() <= 0, fin: t >= DURACION });
+  }
+
   let tPrevio = performance.now(), finPedido = false;
   function cuadro() {
+    lucesDelMaestro();
     const n = performance.now(), dt = Math.min(0.1, (n - tPrevio) / 1000); tPrevio = n;
     if (actual && Motor.ctx) {
       let t = R.ahora();
@@ -1326,7 +1358,6 @@
       if (await R.conectar()) { $("#estadoRed").textContent = "🔗 Conectado al maestro"; $("#estadoRed").className = "chip-estado ok"; } else setTimeout(reintentar, 2000);
     }, 2000);
     let q = new URLSearchParams(location.search).get("rol");
-    if (!q && R.estado.maestro) q = "ambiente-1";   // la laptop maestro toca el Ambiente
     if (q && ROLES.some(r => r.id === q)) {
       // el audio necesita un toque para empezar
       const ov = el(`<div class="overlay"><button class="btn grande">▶ Entrar como ${esc(ROLES.find(r => r.id === q).titulo)}</button><button class="btn" data-r="otro">Elegir otro rol</button></div>`);
