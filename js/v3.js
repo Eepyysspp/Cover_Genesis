@@ -942,16 +942,49 @@
     const d = real - med;
     return Math.abs(d) > 14 ? Math.sign(d) * 12 * Math.ceil((Math.abs(d) - 12) / 12) : 0;
   }
-  function vozMuestra(k, s, real, m, vel, t, dur, amb = false) {
+  // Envolvente de las notas del ambiente en la orquesta: entran en hasta ~4 s y se van en ~6 s (nunca de golpe)
+  const AMB_ATAQUE = 4, AMB_SUELTA = 6, AMB_ENTRA = 5;
+  function vozMuestra(k, s, real, m, vel, t, dur, amb = false, ataqueFijo = null) {
     const ctx = Motor.ctx, g = ctx.createGain(), f = ctx.createBufferSource();
     f.buffer = s.buffer; f.playbackRate.value = Math.pow(2, (m - real) / 12);
     if (s.bucle) { f.loop = true; f.loopStart = s.bucle[0]; f.loopEnd = s.bucle[1]; }
     f.connect(g); g.connect(k.filtro);
-    // las notas del ambiente entran despacio (hasta ~1,8 s) y se van en ~3 s: nunca de golpe
-    const ataque = amb ? Math.min(1.8, Math.max(0.05, dur * 0.4)) : 0.008;
+    const ataque = ataqueFijo != null ? ataqueFijo : amb ? Math.min(AMB_ATAQUE, Math.max(0.05, dur * 0.4)) : 0.008;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vel, t + ataque);
-    f.start(t);
-    Motor.liberar(g, t + Math.max(ataque + 0.02, dur), amb ? 3 : SUELTA, [f]);
+    // el bucle parte en un punto al azar: dos notas iguales seguidas no repiten la misma onda en fase
+    f.start(t, amb && s.bucle ? Math.random() * (s.bucle[1] - s.bucle[0]) : 0);
+    Motor.liberar(g, t + Math.max(ataque + 0.02, dur), amb ? AMB_SUELTA : SUELTA, [f]);
+    return { g, fuentes: [f] };
+  }
+  /* Pista de ambiente para la orquesta: las notas iguales que se repiten pegadas (la pista vuelve a atacar el mismo
+     Re♭–Fa en 2:31, 2:46, 6:00…) se unen en una sola nota larga, así no hay un bache de volumen en cada costura. */
+  function unirLigadas(pista) {
+    const notas = pista.notas.slice().sort((a, b) => a.t - b.t || a.m - b.m), out = [], abiertas = new Map();
+    for (const n of notas) {
+      const a = abiertas.get(n.m);
+      if (a && n.t <= a.t + a.d + 0.05) { a.d = Math.max(a.d, n.t + n.d - a.t); continue; }
+      const x = Object.assign({}, n); out.push(x); abiertas.set(n.m, x);
+    }
+    return Object.assign({}, pista, { notas: out.sort((a, b) => a.t - b.t) });
+  }
+  /* Programador de notas largas (ambiente): al saltar a otro punto de la obra, las notas que ya venían sonando entran
+     con un fundido (en vez de quedar en silencio hasta la próxima nota), y al pausar o saltar las que suenan se apagan
+     despacio (en vez de seguir sonando). voz(n, at, ataque) devuelve { g, fuentes }. */
+  function programadorLargo(pista, voz) {
+    let cursor = -1, ultimo = null; const vivas = new Map();   // nota → voz
+    const soltarTodas = rel => { const t = Motor.t; vivas.forEach(v => Motor.liberar(v.g, t, rel, v.fuentes)); vivas.clear(); };
+    return (t, corriendo) => {
+      if (!pista || !corriendo) { if (ultimo != null) soltarTodas(AMB_SUELTA * 0.7); cursor = -1; ultimo = null; return; }
+      if (cursor < 0 || ultimo == null || t < ultimo - 0.05 || t > ultimo + 0.6) {
+        if (ultimo != null) soltarTodas(AMB_SUELTA * 0.7);
+        cursor = lb(pista.notas, t, n => n.t);
+        for (let i = 0; i < cursor; i++) { const n = pista.notas[i]; if (n.t < t - 0.03 && n.t + n.d > t + 1) vivas.set(n, voz({ m: n.m, v: n.v, t, d: n.t + n.d - t }, enAudio(t), AMB_ENTRA)); }
+      }
+      const hasta = t + 0.25;
+      while (cursor < pista.notas.length && pista.notas[cursor].t < hasta) { const n = pista.notas[cursor++]; if (n.t >= t - 0.03) vivas.set(n, voz(n, enAudio(n.t))); }
+      vivas.forEach((v, n) => { if (t > n.t + n.d + AMB_SUELTA * 2) vivas.delete(n); });
+      ultimo = t;
+    };
   }
   const MAPA_TEC = { dist: "dist", filtro: "filtro", reverb: "reverb", vol: "vol" };
   // el teclado líder sigue la fila "guitarra" de la tabla de efectos: fuzz → distorsión, tono → brillo
@@ -964,9 +997,11 @@
     if (!pista) return null;
     const parte = { id: def.id, son, golpe: 0, octavas: 0 };
     const aviso = f => (n, at) => { parte.golpe = performance.now() + Math.max(0, at - Motor.t) * 1000; f(n, at); };
-    let inst, alNota, mapa = MAPA_TEC;
-    if (son === "sint" && def.tipo === "ambiente") {
-      inst = new Ambiente("drone"); alNota = (n, at) => inst.nota(n.m, n.v, at, n.d); mapa = {};
+    let inst, alNota, vozLarga = null, mapa = MAPA_TEC;
+    const amb = def.tipo === "ambiente", pistaAmb = amb ? unirLigadas(pista) : null;
+    if (son === "sint" && amb) {
+      inst = new Ambiente("drone"); mapa = { vol: "vol" };
+      vozLarga = (n, at, ataque) => inst.nota(n.m, n.v, at, n.d, { ataqueMax: AMB_ATAQUE, suelta: AMB_SUELTA, ataque });
     } else if (son === "sint") {
       inst = new Teclado(def.tipo === "guitarra" ? "lead" : perfil.preset);
       // misma caída suave (~1 s) que al tocar a mano, en vez de la liberación corta del sintetizador
@@ -986,13 +1021,18 @@
       const ajuste = lim(ref / rmsDe(s.buffer), 0.25, 4);
       parte.octavas = son === def.def || def.tipo === "teclado" ? 0 : octavasPara(mu.real, med) / 12;   // los teclados suenan en su registro   // con su propio sample, la parte suena como siempre
       const sube = parte.octavas * 12;
-      alNota = (n, at) => vozMuestra(inst, s, mu.real, n.m + sube, n.v * ajuste * volNota(def.id, n.m), at, n.d, def.tipo === "ambiente");
+      const tocar = (n, at, ataque) => vozMuestra(inst, s, mu.real, n.m + sube, n.v * ajuste * volNota(def.id, n.m), at, n.d, amb, ataque);
+      if (amb) vozLarga = tocar; else alNota = tocar;
     }
     parte.inst = inst; ajusteLimpio(inst, def.id);
     inst.p.vol *= nivelDe(def.id); inst.aplicar();   // la orquesta de ensayo usa el mismo nivel de referencia
-    parte.efx = efectosAuto(perfil, inst, mapa, null, { escala, guardarlo: false });
+    // el ambiente de la orquesta sigue la intensidad (Y) de su guía, como quien lo toca en vivo: así baja y vuelve a
+    // crecer de a poco (2:16 → 2:31 → 2:46) y se apaga con la obra. 0,6 ≈ la intensidad media de la guía (= nivel de siempre).
+    const conGuia = amb && guiaXYEn(0, perfil) ? () => { const g = guiaXYEn(tObra(R.ahora()), perfil); return escala() * lim(g.y / 0.6, 0, 1.25); } : escala;
+    parte.efx = efectosAuto(perfil, inst, mapa, null, { escala: conGuia, guardarlo: false });
     parte.base = inst.p.vol;
-    parte.prog = alNota ? programador(pista, aviso(alNota)) : null;
+    parte.prog = vozLarga ? programadorLargo(pistaAmb, (n, at, ataque) => { parte.golpe = performance.now() + Math.max(0, at - Motor.t) * 1000; return vozLarga(n, at, ataque); })
+      : alNota ? programador(pista, aviso(alNota)) : null;
     const destruir = parte.destruir;
     parte.destruir = () => {
       if (destruir) destruir(); else if (inst.apagar) inst.apagar();
