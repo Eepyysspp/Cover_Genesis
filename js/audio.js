@@ -599,18 +599,19 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
       this.filtro.frequency.setTargetAtTime(f, t, 0.1);
       this.dist.mezcla(Motor.distEf(this.p.x * this.p.x, this), t);
       if (this.preset === "viento" && !this.buffer) this.filtro.Q.value = 2 + (1 - y) * 6;
-      this.nivel.gain.setTargetAtTime(this.encendido ? y : 0, t, 0.3);
+      // al encender o apagar, el nivel entra y sale despacio (~2,5 s); el resto del tiempo sigue rápido al X/Y
+      this.nivel.gain.setTargetAtTime(this.encendido ? y : 0, t, t < (this.transicionHasta || 0) ? 0.8 : 0.3);
       this.out.volumen.gain.setTargetAtTime(this.p.vol * Motor.volEf(this), t, 0.1);
       this.out.envio.gain.setTargetAtTime(this.p.reverb * 1.3, t, 0.1);
     }
     encender() {
       if (this.encendido) return; this.encendido = true;
       const M = Motor, ctx = M.ctx, t = M.t;
+      this.transicionHasta = t + 2.5;
       this.filtro.type = this.buffer ? "lowpass" : (this.preset === "viento" ? "bandpass" : "lowpass");
       if (this.buffer) this.filtro.Q.value = 0.7;
       if (this.buffer) {
-        const b = M.tocarBuffer(this.buffer, this.filtro, { midi: this.raizMidi(), base: this.base, loop: true });
-        this.fuentes = [b.fuente]; this.loop = b.fuente;
+        this.loopRaiz = null; this.ponerLoop(this.raizMidi(), 0);
       } else if (this.preset === "viento") {
         const n = M.fuenteRuido(); const lfo = M.fuente("sine", 0.07); const gl = ctx.createGain(); gl.gain.value = 600;
         lfo.connect(gl).connect(this.filtro.frequency); n.connect(this.filtro); n.start(t); lfo.start(t); this.fuentes = [n, lfo];
@@ -642,10 +643,10 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
       this.aplicar();
     }
     apagar() {
-      if (!this.encendido) return; this.encendido = false; this.aplicar();
+      if (!this.encendido) return; this.encendido = false; this.transicionHasta = Motor.t + 2.5; this.aplicar();
       const fs = this.fuentes; const t = Motor.t;
-      fs.forEach(f => { try { f.stop(t + 1.5); } catch (e) {} });
-      this.fuentes = []; this.oscs = []; this.loop = null;
+      fs.forEach(f => { try { f.stop(t + 4); } catch (e) {} });   // se apaga con el nivel (~2,5 s), sin cortes
+      this.fuentes = []; this.oscs = []; this.loop = null; this.loopRaiz = null;
       if (this.timer) { clearInterval(this.timer); this.timer = null; }
     }
     raizMidi() {
@@ -662,9 +663,30 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
     notasPulso() {
       return [...new Set(this.notasMidi.map(m => { while (m < 60) m += 12; while (m >= 72) m -= 12; return m; }))].sort((a, b) => a - b);
     }
+    /* El sonido grabado (loop) cambia de nota con un fundido cruzado: la nota nueva entra en ~2 s mientras la anterior se
+       va, en vez de deslizar la altura (que sonaba como un "barrido" de golpe). fundido = 0: cambio inmediato (al encender). */
+    ponerLoop(raiz, fundido = 2) {
+      if (!this.buffer || raiz === this.loopRaiz) return;
+      const M = Motor, ctx = M.ctx, t = M.t, viejo = this.loopG ? { g: this.loopG, f: this.loop } : null;
+      const g = ctx.createGain(); g.connect(this.filtro);
+      const b = M.tocarBuffer(this.buffer, g, { midi: raiz, base: this.base, loop: true });
+      if (fundido > 0 && viejo) {
+        // potencia constante aproximada con dos tramos: a mitad de camino las dos notas están en 0,71 (0,71² + 0,71² = 1)
+        const h = fundido / 2, pv = viejo.g.gain;
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.71, t + h); g.gain.linearRampToValueAtTime(1, t + fundido);
+        if (pv.cancelAndHoldAtTime) pv.cancelAndHoldAtTime(t); else { pv.cancelScheduledValues(t); pv.setValueAtTime(pv.value, t); }
+        pv.linearRampToValueAtTime(0.71 * Math.max(0.0001, pv.value), t + h); pv.linearRampToValueAtTime(0.0001, t + fundido);
+        try { viejo.f.stop(t + fundido + 0.05); } catch (e) {}
+        this.fuentes = this.fuentes.filter(f => f !== viejo.f);
+      } else {
+        g.gain.value = 1;
+        if (viejo) { viejo.g.gain.setTargetAtTime(0, t, 0.05); try { viejo.f.stop(t + 0.3); } catch (e) {} this.fuentes = this.fuentes.filter(f => f !== viejo.f); }
+      }
+      this.fuentes.push(b.fuente); this.loop = b.fuente; this.loopG = g; this.loopRaiz = raiz;
+    }
     aplicarNotas(tau) {
       const t = Motor.t, ms = this.notasMidi;
-      if (this.loop) { this.loop.playbackRate.setTargetAtTime(Math.pow(2, (this.raizMidi() - this.base) / 12), t, tau); return; }
+      if (this.loop) { this.ponerLoop(this.raizMidi(), tau <= 0.05 ? 0 : 2); return; }
       if (this.preset === "drone") {
         // 3 sierras con las notas (las más agudas si hay 4 o más) + seno grave en la más baja
         const sierras = ms.length >= 4 ? ms.slice(-3) : ms;
@@ -680,7 +702,7 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
       if (this.notasMidi) { if (this.encendido) this.aplicarNotas(tau); return; }
       if (!this.encendido || !this.acorde) return;
       const t = Motor.t;
-      if (this.loop) { this.loop.playbackRate.setTargetAtTime(Math.pow(2, (this.raizMidi() - this.base) / 12), t, tau); return; }
+      if (this.loop) { this.ponerLoop(this.raizMidi(), tau <= 0.05 ? 0 : 2); return; }
       if (this.preset === "drone") {
         const r = this.raizMidi() - 12;
         this.oscs.forEach(o => o.frequency.setTargetAtTime(mtof(r + o._iv), t, tau));
@@ -706,10 +728,10 @@ window.LeerEmbebido = window.LeerEmbebido || function (ruta) {
       const tipo = this.preset === "brillo" ? "sine" : this.preset === "viento" ? "sawtooth" : "triangle";
       const o = M.fuente(tipo, f), o2 = M.fuente("sine", f * 2.003), g2 = ctx.createGain(); g2.gain.value = 0.25;
       o.connect(g); o2.connect(g2).connect(g);
-      const ataque = Math.min(0.5, Math.max(0.01, dur * 0.25));
+      const ataque = Math.min(2, Math.max(0.01, dur * 0.4));   // un ambiente entra y sale despacio, nunca de golpe
       M.envolvente(g, t, ataque, 0.16 * vel);
       [o, o2].forEach(s => s.start(t));
-      M.liberar(g, t + Math.max(ataque + 0.02, dur), 1.4, [o, o2]);
+      M.liberar(g, t + Math.max(ataque + 0.02, dur), 3, [o, o2]);
     }
     // Corta las notas MIDI que vienen sonando (al apagar el ambiente). La próxima nota vuelve a subir el nivel.
     callarMidi() { if (this.midiIn) this.midiIn.gain.setTargetAtTime(0, Motor.t, 0.08); }

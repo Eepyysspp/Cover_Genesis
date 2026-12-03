@@ -115,6 +115,36 @@
     }
     return { buffer: nuevo, bucle: [ini / sr, fin / sr] };
   }
+  /* Bucle sin costura para los sonidos de ambiente, que se repiten enteros: sus bordes vienen disparejos (al principio
+     baja y al final sube ~4 dB, y cada vuelta se notaba como un salto). Se recortan los bordes y el final se funde con el
+     principio en 1 s. El empalme se busca donde la onda más se parece al principio (si no, las dos partes se cancelan y
+     queda un hueco), y la mezcla va de igual ganancia (si se parecen) a potencia constante (si no). Medido: el empalme ya
+     no cambia el nivel más de lo que el mismo sonido varía solo. */
+  const cacheAmb = new Map();
+  function bucleAmbiente(buffer, recorte = 0.25, fundido = 1.0, busca = 0.4) {
+    if (cacheAmb.has(buffer)) return cacheAmb.get(buffer);
+    const sr = buffer.sampleRate, r = Math.floor(recorte * sr), n = buffer.length - 2 * r, nc = buffer.numberOfChannels;
+    const F = Math.min(Math.floor(fundido * sr), Math.floor(n / 3));
+    const ch = []; for (let c = 0; c < nc; c++) ch.push(buffer.getChannelData(c).subarray(r, r + n));
+    const m = new Float32Array(n); ch.forEach(a => { for (let i = 0; i < n; i++) m[i] += a[i] / nc; });
+    // dónde termina el bucle: la posición (en los últimos 0,4 s) cuya onda más se parece al comienzo
+    const paso = 4, norma = (o) => { let s = 0; for (let i = 0; i < F; i += paso) s += m[o + i] * m[o + i]; return Math.sqrt(s) || 1e-9; };
+    const n0 = norma(0); let mejor = -2, L = n - F;
+    for (let cand = n - F - Math.floor(busca * sr); cand <= n - F; cand += 8) {
+      let d = 0; for (let i = 0; i < F; i += paso) d += m[i] * m[cand + i];
+      const c = d / (n0 * norma(cand)); if (c > mejor) { mejor = c; L = cand; }
+    }
+    const k0 = Math.max(0, mejor);
+    const nuevo = Motor.ctx.createBuffer(nc, L, sr);
+    for (let c = 0; c < nc; c++) {
+      const a = ch[c], b = nuevo.getChannelData(c); b.set(a.subarray(0, L));
+      for (let i = 0; i < F; i++) {
+        const k = i / F, gi = k * k0 + Math.sin(k * Math.PI / 2) * (1 - k0), go = (1 - k) * k0 + Math.cos(k * Math.PI / 2) * (1 - k0);
+        b[i] = a[i] * gi + a[L + i] * go;
+      }
+    }
+    cacheAmb.set(buffer, nuevo); return nuevo;
+  }
   let pistasProm = null;
   const pistas = () => (pistasProm = pistasProm || window.MIDI.pistasDeLaObra());
   // La pista de cada perfil. Con un "reparto" (partitura → midi.reparto), se juntan las pistas indicadas y se
@@ -762,7 +792,7 @@
     const a = new Ambiente(perfil.preset), def = P.sonidos && P.sonidos[perfil.id], pista = await pistaDe(perfil.id);
     ajusteLimpio(a, perfil.id);
     a.p.vol *= nivelDe(perfil.id); a.aplicar();   // nivel de referencia del rol
-    if (def) { try { const s = await cargarSonido(def.archivo); a.buffer = s.buffer; a.base = def.base; } catch (e) { console.warn(e.message); } }
+    if (def) { try { const s = await cargarSonido(def.archivo); a.buffer = bucleAmbiente(s.buffer); a.base = def.base; } catch (e) { console.warn(e.message); } }
     caja.innerHTML = "";
     const fila = el(`<div class="fila opciones"><button class="btn grande" data-r="on">Encender</button>
       <button class="chip" data-r="midi" title="Las notas siguen tu pista MIDI; si no, la raíz de cada acorde">🎼 Notas del MIDI</button>
@@ -903,7 +933,7 @@
   const cacheOrq = new Map();
   function cargarMuestraOrq(ruta) {
     if (BUCLES[ruta] || !/ambiente_/.test(ruta)) return cargarSonido(ruta);
-    if (!cacheOrq.has(ruta)) cacheOrq.set(ruta, Motor.cargarURL(ruta).then(b => conBucle(b, [Math.min(1, b.duration * 0.25), b.duration - 0.12])).catch(e => { cacheOrq.delete(ruta); throw e; }));
+    if (!cacheOrq.has(ruta)) cacheOrq.set(ruta, Motor.cargarURL(ruta).then(b => { const s = bucleAmbiente(b); return { buffer: s, bucle: [0, s.duration], ambiente: true }; }).catch(e => { cacheOrq.delete(ruta); throw e; }));
     return cacheOrq.get(ruta);
   }
   const mediana = notas => { const ms = notas.map(n => n.m).sort((a, b) => a - b); return ms.length ? ms[ms.length >> 1] : 60; };
@@ -912,14 +942,16 @@
     const d = real - med;
     return Math.abs(d) > 14 ? Math.sign(d) * 12 * Math.ceil((Math.abs(d) - 12) / 12) : 0;
   }
-  function vozMuestra(k, s, real, m, vel, t, dur) {
+  function vozMuestra(k, s, real, m, vel, t, dur, amb = false) {
     const ctx = Motor.ctx, g = ctx.createGain(), f = ctx.createBufferSource();
     f.buffer = s.buffer; f.playbackRate.value = Math.pow(2, (m - real) / 12);
     if (s.bucle) { f.loop = true; f.loopStart = s.bucle[0]; f.loopEnd = s.bucle[1]; }
     f.connect(g); g.connect(k.filtro);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vel, t + 0.008);
+    // las notas del ambiente entran despacio (hasta ~1,8 s) y se van en ~3 s: nunca de golpe
+    const ataque = amb ? Math.min(1.8, Math.max(0.05, dur * 0.4)) : 0.008;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vel, t + ataque);
     f.start(t);
-    Motor.liberar(g, t + Math.max(0.04, dur), SUELTA, [f]);
+    Motor.liberar(g, t + Math.max(ataque + 0.02, dur), amb ? 3 : SUELTA, [f]);
   }
   const MAPA_TEC = { dist: "dist", filtro: "filtro", reverb: "reverb", vol: "vol" };
   // el teclado líder sigue la fila "guitarra" de la tabla de efectos: fuzz → distorsión, tono → brillo
@@ -954,7 +986,7 @@
       const ajuste = lim(ref / rmsDe(s.buffer), 0.25, 4);
       parte.octavas = son === def.def || def.tipo === "teclado" ? 0 : octavasPara(mu.real, med) / 12;   // los teclados suenan en su registro   // con su propio sample, la parte suena como siempre
       const sube = parte.octavas * 12;
-      alNota = (n, at) => vozMuestra(inst, s, mu.real, n.m + sube, n.v * ajuste * volNota(def.id, n.m), at, n.d);
+      alNota = (n, at) => vozMuestra(inst, s, mu.real, n.m + sube, n.v * ajuste * volNota(def.id, n.m), at, n.d, def.tipo === "ambiente");
     }
     parte.inst = inst; ajusteLimpio(inst, def.id);
     inst.p.vol *= nivelDe(def.id); inst.aplicar();   // la orquesta de ensayo usa el mismo nivel de referencia
