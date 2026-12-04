@@ -744,7 +744,7 @@
   }
 
   /* ============================== recuadro X/Y (ambiente) ============================== */
-  function crearXY(perfil, { alMover, etiquetas = ["limpio", "distorsión", "intenso ↑"] }) {
+  function crearXY(perfil, { alMover, etiquetas = ["limpio", "distorsión", "intenso ↑"], ejeX = ["← más limpio", "→ más distorsión"] }) {
     const caja = el(`<div class="xy-caja">
       <div class="xy" tabindex="0"><span class="et a">${etiquetas[0]}</span><span class="et b">${etiquetas[1]}</span><span class="et c">${etiquetas[2]}</span>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="camino" points=""/></svg>
@@ -782,7 +782,7 @@
         $("span", anillo).textContent = silencio ? "silencio" : "";
         consejo.textContent = silencio ? (encendido && y >= 0.08 ? "Silencio: baja o apaga (Espacio)" : "Silencio ✓")
           : !encendido ? "Enciende (Espacio) y ve al anillo" : ok ? "En el punto ✓"
-          : [Math.abs(dx) > 0.06 ? (dx > 0 ? "→ más distorsión" : "← más limpio") : "", Math.abs(dy) > 0.06 ? (dy > 0 ? "↑ más intenso" : "↓ más suave") : ""].filter(Boolean).join(" · ");
+          : [Math.abs(dx) > 0.06 ? (dx > 0 ? ejeX[1] : ejeX[0]) : "", Math.abs(dy) > 0.06 ? (dy > 0 ? "↑ más intenso" : "↓ más suave") : ""].filter(Boolean).join(" · ");
         if (auto) { const kk = 1 - Math.exp(-dt * 4); poner(x + dx * kk, y + dy * kk); }
         return g;
       },
@@ -790,16 +790,69 @@
   }
 
   /* ============================== ambiente ============================== */
+  /* Ambiente en vivo con el MISMO sonido que en 🎧 Orquesta: el sample de FL en bucle, una voz por cada nota de la pista
+     (a la misma altura que la orquesta), con la cadena de un teclado "pad", los efectos de la partitura y el mismo nivel.
+     Quien toca maneja: encender/apagar (entra y sale en ~4 s), Y = intensidad (igual que la guía mueve a la orquesta:
+     con 🤖 Seguir la guía suena idéntico a la orquesta de ensayo) y X = brillo alrededor de ese sonido (en la guía = igual). */
+  async function ambienteComoOrquesta(perfil, pista) {
+    const id = perfil.id, mu = MUESTRAS.find(m => m.id === id), defO = PARTES_ORQ.find(d => d.id === id);
+    if (!mu || !mu.archivo) return null;
+    const s = await cargarMuestraOrq(mu.archivo);
+    const inst = new Teclado("pad"); ajusteLimpio(inst, id); inst.p.vol *= nivelDe(id); inst.aplicar();
+    const sube = ((defO && defO.octavas) || 0) * 12;
+    const pu = pista ? window.MIDI.preparar(Object.assign({}, pista, { notas: unirLigadas(pista).notas })) : null;
+    const med = pista ? mediana(pista.notas) : mu.real;
+    // gx = la X de la guía en este momento: con el punto en la guía, el brillo es exactamente el de la orquesta
+    const yo = { comoOrquesta: true, p: { vol: 0.5, reverb: 0.5, x: 0.5, y: 0.5 }, gx: 0.5, encendido: false, acorde: null };
+    const voces = new Map(); let puerta = 0, ultimas = [];
+    const crudo = inst.aplicar.bind(inst);
+    inst.aplicar = () => {   // X y Reverb se aplican encima de lo que pide la partitura (X al medio y Reverb 50 % = igual a la orquesta)
+      const f = inst.p.filtro, r = inst.p.reverb;
+      inst.p.filtro = lim(f * (1 + 0.8 * (yo.p.x - yo.gx))); inst.p.reverb = lim(r * yo.p.reverb / 0.5);
+      crudo(); inst.p.filtro = f; inst.p.reverb = r;
+    };
+    const efx = efectosAuto(perfil, inst, MAPA_TEC, null, { escala: () => puerta * lim(yo.p.y / 0.6, 0, 1.25) * (yo.p.vol / 0.5), guardarlo: false });
+    const raiz = () => { const a = parseAcorde(yo.acorde || "C"); let m = a ? a.raiz : 0; while (m < med - 6) m += 12; return m; };
+    function objetivo(tc, conMidi) {
+      if (conMidi && pu) {
+        const ns = window.MIDI.sonando(pu, tc);
+        if (ns.length) return ns.map(n => ({ m: n.m + sube, v: n.v, o: n.m }));
+        if (R.estado.corriendo) return [];   // como en la orquesta: donde la pista no tiene notas, silencio
+        if (ultimas.length) return ultimas;
+      }
+      const r = raiz(); return [{ m: r + sube, v: 0.7, o: r }];
+    }
+    const soltar = (v, rel) => Motor.liberar(v.g, Motor.t, rel, v.fuentes);
+    Object.assign(yo, {
+      encender() { yo.encendido = true; }, apagar() { yo.encendido = false; },
+      aplicar() { inst.aplicar(); }, afinar(ac) { yo.acorde = ac || yo.acorde; }, afinarNotas() {},
+      cuadro(t, dt, conMidi) {
+        puerta += lim((yo.encendido ? 1 : 0) - puerta, -dt / 4, dt / 4);   // entra y sale en ~4 s
+        const g = guiaXYEn(tObra(t), perfil), gx = g ? g.x : 0.5;
+        if (Math.abs(gx - yo.gx) > 0.01) { yo.gx = gx; inst.aplicar(); }
+        const quiere = yo.encendido || puerta > 0.001 ? objetivo(tObra(t), conMidi) : [];
+        if (quiere.length) ultimas = quiere;
+        const ms = quiere.map(q => q.m);
+        voces.forEach((v, m) => { if (!ms.includes(m)) { soltar(v, yo.encendido ? AMB_SUELTA : 1); voces.delete(m); } });
+        quiere.forEach(q => { if (!voces.has(q.m)) voces.set(q.m, vozMuestra(inst, s, mu.real, q.m, q.v * volNota(id, q.o), Motor.t, null, true, puerta < 0.05 ? 0.05 : AMB_ATAQUE)); });
+        efx.cuadro(t);
+      },
+      destruir() { voces.forEach(v => soltar(v, 1)); voces.clear(); inst.out.volumen.gain.setTargetAtTime(0, Motor.t, 0.3); },
+    });
+    return yo;
+  }
+
   async function crearAmbiente(perfil, caja) {
-    const a = new Ambiente(perfil.preset), def = P.sonidos && P.sonidos[perfil.id], pista = await pistaDe(perfil.id);
-    ajusteLimpio(a, perfil.id);
-    a.p.vol *= nivelDe(perfil.id); a.aplicar();   // nivel de referencia del rol
-    if (def) { try { const s = await cargarSonido(def.archivo); a.buffer = bucleAmbiente(s.buffer); a.base = def.base; } catch (e) { console.warn(e.message); } }
+    const def = P.sonidos && P.sonidos[perfil.id], pista = await pistaDe(perfil.id);
+    let a = null;
+    if (def) { try { a = await ambienteComoOrquesta(perfil, pista); } catch (e) { console.warn(e.message); } }
+    if (!a) { a = new Ambiente(perfil.preset); ajusteLimpio(a, perfil.id); a.p.vol *= nivelDe(perfil.id); a.aplicar(); }   // sin sample: el sintetizado
     caja.innerHTML = "";
     const fila = el(`<div class="fila opciones"><button class="btn grande" data-r="on">Encender</button>
       <button class="chip" data-r="midi" title="Las notas siguen tu pista MIDI; si no, la raíz de cada acorde">🎼 Notas del MIDI</button>
       <button class="chip" data-r="luces" title="Abre los colores de la obra en otra ventana, para el proyector (L)">🖥️ Ventana de luces (proyector)</button></div>`);
-    const xy = crearXY(perfil, { alMover: (x, y) => { a.p.x = x; a.p.y = y; a.aplicar(); } });
+    const xy = crearXY(perfil, { alMover: (x, y) => { a.p.x = x; a.p.y = y; a.aplicar(); },
+      ...(a.comoOrquesta ? { etiquetas: ["oscuro", "brillante", "intenso ↑"], ejeX: ["← más oscuro", "→ más brillante"] } : {}) });
     const fx = el(`<div class="efectos"></div>`);
     caja.append(fila, xy.caja, fx);
     const bOn = $("[data-r=on]", fila), bMidi = $("[data-r=midi]", fila);
@@ -826,7 +879,8 @@
       cuadro(t, dt) {
         const tc = tObra(t), ac = acordeEn(tc);
         if (ac.nombre !== acorde) { acorde = ac.nombre; a.afinar(acorde, 0.6); }
-        if (usarMidi && pista) { const ns = window.MIDI.sonando(pista, tc).map(n => n.m); if (ns.length) a.afinarNotas(ns, 0.6); }
+        if (a.cuadro) a.cuadro(t, dt, usarMidi && !!pista);
+        else if (usarMidi && pista) { const ns = window.MIDI.sonando(pista, tc).map(n => n.m); if (ns.length) a.afinarNotas(ns, 0.6); }
         const g = xy.cuadro(t, dt, a.encendido, ac.color);
         if (xy.auto && g) { if (g.y >= 0.03 && !a.encendido) alternar(); else if (g.y < 0.03 && a.encendido && xy.y < 0.03) alternar(); }
         // la ventana de luces (luces.html) dibuja lo que manda el ambiente: color, acorde y la X/Y
@@ -836,7 +890,7 @@
             on: a.encendido, corriendo: R.estado.corriendo && t < DURACION && R.cuenta() <= 0, fin: t >= DURACION });
         }
       },
-      destruir() { a.apagar(); if (canalLuces) canalLuces.postMessage({ tipo: "luz", color: "#000000", x: 0, y: 0, on: false, corriendo: false, fin: false, acorde: "", seccion: "" }); document.removeEventListener("keydown", alBajar); },
+      destruir() { if (a.destruir) a.destruir(); else a.apagar(); if (canalLuces) canalLuces.postMessage({ tipo: "luz", color: "#000000", x: 0, y: 0, on: false, corriendo: false, fin: false, acorde: "", seccion: "" }); document.removeEventListener("keydown", alBajar); },
     };
   }
 
@@ -953,11 +1007,11 @@
     f.buffer = s.buffer; f.playbackRate.value = Math.pow(2, (m - real) / 12);
     if (s.bucle) { f.loop = true; f.loopStart = s.bucle[0]; f.loopEnd = s.bucle[1]; }
     f.connect(g); g.connect(k.filtro);
-    const ataque = ataqueFijo != null ? ataqueFijo : amb ? Math.min(AMB_ATAQUE, Math.max(0.05, dur * 0.4)) : 0.008;
+    const ataque = ataqueFijo != null ? ataqueFijo : amb ? Math.min(AMB_ATAQUE, Math.max(0.05, (dur || 10) * 0.4)) : 0.008;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vel, t + ataque);
     // el bucle parte en un punto al azar: dos notas iguales seguidas no repiten la misma onda en fase
     f.start(t, amb && s.bucle ? Math.random() * (s.bucle[1] - s.bucle[0]) : 0);
-    Motor.liberar(g, t + Math.max(ataque + 0.02, dur), amb ? AMB_SUELTA : SUELTA, [f]);
+    if (dur != null) Motor.liberar(g, t + Math.max(ataque + 0.02, dur), amb ? AMB_SUELTA : SUELTA, [f]);   // dur null: la suelta quien la creó
     return { g, fuentes: [f] };
   }
   /* Pista de ambiente para la orquesta: las notas iguales que se repiten pegadas (la pista vuelve a atacar el mismo
