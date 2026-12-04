@@ -899,6 +899,8 @@
     { id: "teclado-3", tipo: "teclado", nombre: "Teclado 3", sub: "el bajo", icono: "🎹", def: "teclado-3", son: "square-woof" },
     { id: "teclado-4", tipo: "teclado", nombre: "Teclado 4", sub: "voz interior", icono: "🎹", def: "teclado-4", son: "square-woof" },
     { id: "ambiente-1", tipo: "ambiente", nombre: "Ambiente", sub: "base grave", icono: "🌊", def: "ambiente-1" },
+    // el brillo sigue la pista Pedal F (Fa5) dos octavas abajo, como en vivo: su sample está grabado en Sol♭3
+    { id: "ambiente-3", tipo: "ambiente", nombre: "Ambiente brillo", sub: "el Fa del pedal", icono: "✨", def: "ambiente-3", octavas: -2 },
     { id: "guitarra", tipo: "teclado", nombre: "Teclado líder", sub: "la melodía", icono: "🎹", def: "gtr-nota", son: "square-woof" },
   ];
   const BASE_ORQ = ["teclado-3", "ambiente-1"];
@@ -1000,7 +1002,7 @@
     let inst, alNota, vozLarga = null, mapa = MAPA_TEC;
     const amb = def.tipo === "ambiente", pistaAmb = amb ? unirLigadas(pista) : null;
     if (son === "sint" && amb) {
-      inst = new Ambiente("drone"); mapa = { vol: "vol" };
+      inst = new Ambiente(def.id === "ambiente-3" ? "brillo" : "drone"); mapa = { vol: "vol" };
       vozLarga = (n, at, ataque) => inst.nota(n.m, n.v, at, n.d, { ataqueMax: AMB_ATAQUE, suelta: AMB_SUELTA, ataque });
     } else if (son === "sint") {
       inst = new Teclado(def.tipo === "guitarra" ? "lead" : perfil.preset);
@@ -1019,7 +1021,7 @@
       if (propio && propio.archivo) { try { ref = rmsDe((await cargarMuestraOrq(propio.archivo)).buffer); } catch (e) {} }
       else if (def.tipo === "guitarra") ref = 0.6 * ref;
       const ajuste = lim(ref / rmsDe(s.buffer), 0.25, 4);
-      parte.octavas = son === def.def || def.tipo === "teclado" ? 0 : octavasPara(mu.real, med) / 12;   // los teclados suenan en su registro   // con su propio sample, la parte suena como siempre
+      parte.octavas = def.octavas != null && son === def.def ? def.octavas : son === def.def || def.tipo === "teclado" ? 0 : octavasPara(mu.real, med) / 12;   // los teclados suenan en su registro   // con su propio sample, la parte suena como siempre
       const sube = parte.octavas * 12;
       const tocar = (n, at, ataque) => vozMuestra(inst, s, mu.real, n.m + sube, n.v * ajuste * volNota(def.id, n.m), at, n.d, amb, ataque);
       if (amb) vozLarga = tocar; else alNota = tocar;
