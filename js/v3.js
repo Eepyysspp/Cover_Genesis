@@ -154,7 +154,9 @@
     const rep = P.midi && P.midi.reparto && P.midi.reparto[id];
     if (rep) {
       if (!cacheReparto.has(id)) cacheReparto.set(id, pistas().then(ps => {
-        const notas = rep.pistas.flatMap(pid => { const p = ps.find(x => x.id === pid); return p ? p.notas : []; }).filter(n => rep.notas.includes(n.m));
+        // las pistas "propias" (solo de ese teclado) van enteras; las compartidas se filtran por altura
+        const propias = rep.propias || [];
+        const notas = rep.pistas.flatMap(pid => { const p = ps.find(x => x.id === pid); return !p ? [] : propias.includes(pid) ? p.notas : p.notas.filter(n => rep.notas.includes(n.m)); });
         return notas.length ? window.MIDI.preparar({ id: "reparto-" + id, nombre: "Reparto " + id, notas: notas.map(n => Object.assign({}, n)) }) : null;
       }));
       return cacheReparto.get(id);

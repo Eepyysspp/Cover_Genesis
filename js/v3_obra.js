@@ -29,8 +29,10 @@
     ]);
     const atras = { 77: 0.55, 78: 0.55, 82: 0.55, 85: 0.55 };   // la contramelodía, un poco atrás del arpegio
     P.midi.reparto = Object.assign({}, P.midi.reparto, {
-      "teclado-1": { pistas: ["medio", "contra1"], notas: [61, 65, 66, 77, 85], volumen: atras },          // arpegio Re♭4 Fa4 Sol♭4 + Fa5 Re♭6
-      "teclado-2": { pistas: ["medio", "contra2"], notas: [68, 70, 72, 73, 77, 78, 82, 85], volumen: atras },  // arpegio La♭4–Re♭5 + Sol♭5 Si♭5 (Fa5 Re♭6)
+      // contra1 / contra2 son "propias": van enteras a ese teclado (en el desenlace contra1 trae también el arpegio agudo
+      // de los compases en que el teclado 2 hace la contramelodía; esas notas ya no están en la pista Medio de la v3)
+      "teclado-1": { pistas: ["medio", "contra1"], propias: ["contra1"], notas: [61, 65, 66, 77, 85], volumen: atras },          // arpegio Re♭4 Fa4 Sol♭4 + Fa5 Re♭6
+      "teclado-2": { pistas: ["medio", "contra2"], propias: ["contra2"], notas: [68, 70, 72, 73, 77, 78, 82, 85], volumen: atras },  // arpegio La♭4–Re♭5 + Sol♭5 Si♭5 (Fa5 Re♭6)
     });
   }
   // Las instrucciones que hablaban del Fa pedal
@@ -45,8 +47,8 @@
     "3:45.23": ["Vuelve la contramelodía (una frase): tú preguntas.", "Vuelve la contramelodía (una frase): tú respondes."],
     "3:52.62": ["Sigue la contramelodía.", "Sigue la contramelodía."],
     "4:59.08": ["PREGUNTA Y RESPUESTA otra vez: tú en B♭m7, el teclado 2 en G♭maj7, y tu mitad del arpegio.", "PREGUNTA Y RESPUESTA otra vez: el teclado 1 en B♭m7, tú en G♭maj7, y tu mitad del arpegio."],
-    "5:43.38": ["Contramelodía sobre B♭m7, turnándose compás por medio con el teclado 2 (tú empiezas). Tu última pregunta es en 5:54. Cada vez más suave.",
-                "Contramelodía sobre B♭m7, turnándose compás por medio con el teclado 1 (él empieza). Tu última respuesta (5:56) termina en un Fa largo que dejas apagarse: ahí se acaba la contramelodía. Cada vez más suave."],
+    "5:43.38": ["RELEVOS con el teclado 2, un compás cada uno: en tus compases haces la contramelodía (Fa–Re♭ arriba: 5:43, 5:47, 5:51, 5:54) y en los de él tomas el arpegio agudo (La♭, Si♭, Do, Re♭: 5:45, 5:49, 5:53, 5:56). Desde 5:58 el arpegio es tuyo. Nunca las dos cosas a la vez. Cada vez más suave.",
+                "RELEVOS con el teclado 1, un compás cada uno: cuando él hace la contramelodía, tú haces el arpegio agudo (5:43, 5:47, 5:51, 5:54); en tus compases respondes con la contramelodía y el arpegio lo toma él (5:45, 5:49, 5:53, 5:56). Tu última respuesta (5:56) termina en un Fa largo que dejas apagarse. Cada vez más suave."],
     "6:00.00": ["Sigue el arpegio sobre G♭maj7 (Sol♭ y Fa) cuando el teclado 2 ya se fue, y llega solo al Re♭ de 6:03.", "Arpegio sobre G♭maj7 (Si♭ y Re♭) hasta 6:02 y silencio: te despides antes que el teclado 1."],
   };
   P.secciones.forEach(s => {
